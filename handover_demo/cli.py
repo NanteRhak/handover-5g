@@ -115,8 +115,28 @@ def handover_cmd(
 @app.command()
 def version():
     """Affiche la version de l'outil."""
-    from importlib.metadata import version as pkg_version
-    console.print(f"[bold]Prototype de Décision de Mainlevée Intra-gNB[/] version [cyan]{pkg_version('handover')}[/]")
+    try:
+        from importlib.metadata import version as pkg_version
+        ver = pkg_version('handover')
+    except Exception:
+        # Fallback : lire la version depuis __init__.py
+        try:
+            from . import __version__ as ver
+        except ImportError:
+            # Lire manuellement le fichier
+            try:
+                import ast
+                init_file = Path(__file__).parent / "__init__.py"
+                with open(init_file, "r") as f:
+                    for line in f:
+                        if line.startswith("__version__"):
+                            ver = ast.literal_eval(line.split("=")[1].strip())
+                            break
+                    else:
+                        ver = "inconnue"
+            except Exception:
+                ver = "inconnue"
+    console.print(f"[bold]Prototype de Décision de Mainlevée Intra-gNB[/] version [cyan]{ver}[/]")
 
 
 if __name__ == "__main__":
