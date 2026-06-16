@@ -46,6 +46,11 @@ Le fichier `README.md` se trouve à la racine du dépôt, tandis que le code sou
 ## Installation
 
 1. Clonez ce dépôt ou téléchargez les fichiers source.
+
+```bash
+git clone https://github.com/NanteRhak/handover-5g.git
+```
+
 2. Placez-vous dans le répertoire racine du projet.
 3. (Optionnel) Créez et activez un environnement virtuel :
    ```bash
