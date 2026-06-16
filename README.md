@@ -10,26 +10,30 @@ Ce projet implémente un prototype de décision de handover (transfert intercell
   - **RSRP** : Basée sur le niveau de signal (événement A3 avec hystérésis et offset).
   - **Charge** : Basée sur l'équilibrage de charge (seuil de surcharge).
   - **Hybride** : Combine le niveau de signal et la charge avec une marge de tolérance.
-- Prise en compte du Time-to-Trigger (TTT) pour éviter les handovers prématurés (ping-pong).
+- Prise en compte du Time-to-Trigger (TTT) pour éviter les handovers prématurés (effet ping-pong).
 - Affichage clair et structuré des résultats grâce à la bibliothèque `rich`.
 - Possibilité de simuler l'exécution effective du handover.
 
 ## Structure du projet
 
+Le fichier `README.md` se trouve à la racine du dépôt, tandis que le code source est regroupé dans le répertoire `src`.
+
 ```text
 .
-├── __init__.py
-├── cell.py           # Définition de la classe Cell (identifiant, RSRP, charge)
-├── cli.py            # Interface en ligne de commande utilisant Typer
-├── main.py           # Point d'entrée principal de l'application
-├── simulation.py     # Fonction de simulation à partir d'un fichier CSV
-├── strategies.py     # Classes abstraites et concrètes pour les stratégies de décision
-├── ue.py             # Définition de la classe UE (cellule serveuse, voisines, exécution)
-└── traces/           # Répertoire contenant des fichiers CSV d'exemple pour la simulation
-    ├── handover_success.csv
-    ├── load_balancing.csv
-    ├── oscillation.csv
-    └── test.csv
+├── README.md
+└── src/
+    ├── __init__.py
+    ├── cell.py           # Définition de la classe Cell (identifiant, RSRP, charge)
+    ├── cli.py            # Interface en ligne de commande utilisant Typer
+    ├── main.py           # Point d'entrée principal de l'application
+    ├── simulation.py     # Fonction de simulation à partir d'un fichier CSV
+    ├── strategies.py     # Classes abstraites et concrètes pour les stratégies de décision
+    ├── ue.py             # Définition de la classe UE (cellule serveuse, voisines, exécution)
+    └── traces/           # Répertoire contenant des fichiers CSV d'exemple pour la simulation
+        ├── handover_success.csv
+        ├── load_balancing.csv
+        ├── oscillation.csv
+        └── test.csv
 ```
 
 ## Prérequis
@@ -54,6 +58,12 @@ Ce projet implémente un prototype de décision de handover (transfert intercell
    ```
 
 ## Utilisation
+
+Toutes les commandes d'exécution doivent être lancées depuis le répertoire `src`. 
+
+```bash
+cd src
+```
 
 L'outil s'utilise via la commande `python main.py`. Deux modes principaux sont disponibles.
 
@@ -108,6 +118,30 @@ Le fichier CSV doit contenir les colonnes suivantes (avec en-tête) :
 
 L'outil lit séquentiellement les lignes, met à jour les métriques des cellules, évalue la condition à chaque pas et applique le TTT le cas échéant. Un résumé final indique le nombre de handovers déclenchés.
 
+### Commandes de test des fichiers CSV
+
+Des fichiers d'exemple sont fournis dans le répertoire `src/traces/`. Voici les commandes recommandées pour tester chaque scénario :
+
+**Test de handover réussi (Stratégie RSRP) :**
+```bash
+python main.py handover --trace-file traces/handover_success.csv --strategy rsrp --hysteresis 2 --ttt-ms 100
+```
+
+**Test d'équilibrage de charge (Stratégie Charge) :**
+```bash
+python main.py handover --trace-file traces/load_balancing.csv --strategy load --load-threshold 70
+```
+
+**Test de gestion des oscillations (Stratégie Hybride avec TTT) :**
+```bash
+python main.py handover --trace-file traces/oscillation.csv --strategy hybrid --hysteresis 3 --hybrid-margin 1 --ttt-ms 200
+```
+
+**Test basique (Stratégie RSRP par défaut) :**
+```bash
+python main.py handover --trace-file traces/test.csv --strategy rsrp
+```
+
 ### Aide générale
 
 Pour afficher l'aide complète de l'outil :
@@ -148,9 +182,9 @@ timestamp_ms,serving_rsrp,neighbor_rsrp,serving_load,neighbor_load
 ## Personnalisation et extension
 
 Pour ajouter une nouvelle stratégie de décision :
-1. Créez une sous-classe de `BaseStrategy` dans le fichier `strategies.py`.
+1. Créez une sous-classe de `BaseStrategy` dans le fichier `src/strategies.py`.
 2. Implémentez la méthode `_condition(self, ue: UE) -> bool` avec la logique métier souhaitée.
-3. Intégrez la nouvelle stratégie dans la CLI en ajoutant un cas correspondant dans le mapping de la commande `handover` du fichier `cli.py`.
+3. Intégrez la nouvelle stratégie dans la CLI en ajoutant un cas correspondant dans le mapping de la commande `handover` du fichier `src/cli.py`.
 
 ## Licence
 
