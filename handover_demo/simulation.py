@@ -1,60 +1,118 @@
-from typing import Tuple
-from .cell import Cell
-from .ue import UE
-from .strategies import HandoverStrategies
+import csv
+from pathlib import Path
+from typing import Optional
+from rich.console import Console
+from rich.progress import Progress, BarColumn, TextColumn, TimeElapsedColumn
+from rich.table import Table
+from rich.panel import Panel
+from rich import box  # <-- AJOUT : import du module box
+from cell import Cell
+from ue import UE
+from strategies import RSRPStrategy, LoadStrategy, HybridStrategy, BaseStrategy
 
-class Simulation:
-    """Orchestre la simulation de mainlevée."""
+console = Console()
 
-    def __init__(self, serving_rsrp: float, neighbor_rsrp: float, serving_load: float,
-                 neighbor_load: float, load_threshold: float, hysteresis: float,
-                 offset: float, strategy: str, latency_ms: int = 10):
 
-        self.serving_cell = Cell(cell_id="gNB-Cell-A", rsrp=serving_rsrp, load=serving_load, latency_ms=latency_ms)
-        self.neighbor_cell = Cell(cell_id="gNB-Cell-B", rsrp=neighbor_rsrp, load=neighbor_load, latency_ms=latency_ms)
+def run_simulation(trace_file: Path, strategy_name: str,
+                   load_threshold: float, hysteresis: float, offset: float,
+                   ttt_ms: int, hybrid_margin: float,
+                   verbose: bool = False) -> None:
+    """
+    Exécute la simulation à partir d'un fichier CSV.
+    Les colonnes attendues : timestamp_ms, serving_rsrp, neighbor_rsrp, serving_load, neighbor_load
+    """
+    # Création des cellules initiales (valeurs par défaut)
+    serving = Cell(id="Serving", rsrp=-80.0, load=50.0)
+    neighbor = Cell(id="Neighbor", rsrp=-85.0, load=40.0)
+    ue = UE(id="UE1", serving_cell=serving, neighbor_cells=[neighbor])
 
-        self.ue = UE(ue_id="UE-001", serving_cell=self.serving_cell, neighbor_cells=[self.neighbor_cell])
+    # Instanciation de la stratégie
+    strategy: BaseStrategy
+    if strategy_name == "rsrp":
+        strategy = RSRPStrategy(hysteresis, offset, ttt_ms)
+    elif strategy_name == "load":
+        strategy = LoadStrategy(load_threshold, ttt_ms)
+    elif strategy_name == "hybrid":
+        strategy = HybridStrategy(hysteresis, offset, load_threshold, hybrid_margin, ttt_ms)
+    else:
+        raise ValueError(f"Stratégie inconnue : {strategy_name}")
 
-        self.load_threshold = load_threshold
-        self.hysteresis = hysteresis
-        self.offset = offset
-        self.strategy = strategy
+    # Lecture du fichier CSV
+    with open(trace_file, 'r', newline='') as f:
+        reader = csv.DictReader(f)
+        # Vérification des colonnes
+        required = {'timestamp_ms', 'serving_rsrp', 'neighbor_rsrp', 'serving_load', 'neighbor_load'}
+        if not required.issubset(reader.fieldnames):
+            missing = required - set(reader.fieldnames)
+            raise ValueError(f"Colonnes manquantes dans le CSV : {missing}")
 
-    def run(self) -> Tuple[bool, str]:
-        """Exécute la logique de décision et affiche les résultats."""
-        print("=" * 60)
-        print(" PROTOTYPE DE DECISION DE MAINLEVEE INTRA-gNB (5G) ".center(60))
-        print("=" * 60)
+        # Estimation du nombre total de lignes pour la barre de progression
+        f.seek(0)
+        total_lines = sum(1 for _ in reader) - 1  # moins l'en-tête
+        f.seek(0)
+        next(reader)  # sauter l'en-tête
 
-        print("\n[PARAMETRES DE LA SIMULATION]")
-        print(f"  * Strategie choisie : {self.strategy.upper()}")
-        print(f"  * Cellule Serveuse  : RSRP = {self.serving_cell.rsrp:>5} dBm, Charge = {self.serving_cell.load:>5}%, Latence = {self.serving_cell.latency_ms} ms")
-        print(f"  * Cellule Voisine   : RSRP = {self.neighbor_cell.rsrp:>5} dBm, Charge = {self.neighbor_cell.load:>5}%")
-        print(f"  * Seuil de charge   : {self.load_threshold}%")
-        print(f"  * Hysteresi (A3)    : {self.hysteresis} dB")
-        print(f"  * Offset (A3)       : {self.offset} dB")
-        print("-" * 60)
+        progress = Progress(
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            TimeElapsedColumn(),
+            console=console,
+        )
+        task = progress.add_task("[cyan]Traitement des échantillons...", total=total_lines)
 
-        # Évaluation de la stratégie
-        if self.strategy == "rsrp":
-            decision, justification = HandoverStrategies.evaluate_rsrp(
-                self.serving_cell, self.neighbor_cell, self.hysteresis, self.offset
-            )
-        elif self.strategy == "load":
-            decision, justification = HandoverStrategies.evaluate_load(
-                self.serving_cell, self.load_threshold
-            )
-        elif self.strategy == "hybrid":
-            decision, justification = HandoverStrategies.evaluate_hybrid(
-                self.serving_cell, self.neighbor_cell, self.load_threshold, self.hysteresis, self.offset
-            )
-        else:
-            raise ValueError(f"Strategie inconnue : '{self.strategy}'. Choisissez 'rsrp', 'load' ou 'hybrid'.")
+        prev_timestamp = None
+        handover_count = 0
+        line_idx = 0
 
-        # Affichage du résultat
-        status = "[OK] MAINLEVEE AUTORISEE" if decision else "[NOK] PAS DE MAINLEVEE"
-        print(f"\n[DECISION FINALE] : {status}")
-        print(f"[JUSTIFICATION]   : {justification}")
-        print("=" * 60)
+        with progress:
+            for row in reader:
+                line_idx += 1
+                timestamp = int(row['timestamp_ms'])
+                serving_rsrp = float(row['serving_rsrp'])
+                neighbor_rsrp = float(row['neighbor_rsrp'])
+                serving_load = float(row['serving_load'])
+                neighbor_load = float(row['neighbor_load'])
 
-        return decision, justification
+                # Mise à jour des métriques des cellules
+                ue.serving_cell.rsrp = serving_rsrp
+                ue.serving_cell.load = serving_load
+                ue.neighbor_cells[0].rsrp = neighbor_rsrp
+                ue.neighbor_cells[0].load = neighbor_load
+
+                # Calcul du delta de temps
+                if prev_timestamp is None:
+                    delta = 0
+                else:
+                    delta = timestamp - prev_timestamp
+                    if delta < 0:
+                        delta = 0
+                prev_timestamp = timestamp
+
+                # Évaluation de la décision
+                decision, justification, trace = strategy.evaluate(ue, delta)
+
+                # Affichage si handover ou si verbose
+                if decision:
+                    console.print(f"t={timestamp}ms : [bold green]HANDOVER[/] | {justification}")
+                elif verbose:
+                    console.print(f"t={timestamp}ms : [yellow]NO HO[/] | {justification}")
+
+                # Exécution du handover si décision positive
+                if decision:
+                    success = ue.perform_handover()
+                    if success:
+                        handover_count += 1
+                        strategy.reset_counter()
+                        if verbose:
+                            console.print(f"  --> Handover effectué, nouvelle serveuse : {ue.serving_cell.id}")
+
+                progress.update(task, advance=1)
+
+        # Résumé
+        result_table = Table(title="Résumé de la simulation", box=box.ROUNDED)
+        result_table.add_column("Métrique", style="cyan")
+        result_table.add_column("Valeur", justify="right")
+        result_table.add_row("Lignes traitées", str(line_idx))
+        result_table.add_row("Handovers", f"[bold green]{handover_count}[/]")
+        console.print(result_table)
